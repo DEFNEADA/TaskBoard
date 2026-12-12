@@ -1,0 +1,39 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: task-api
+  config:
+    import: optional:file:.env[.properties]
+  # PostgreSQL is required. Credentials have no default: the app refuses
+  # to start until DB_USERNAME and DB_PASSWORD are set (in .env or the environment).
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/taskboard}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+
+# Health check at GET /health instead of /actuator/health
+management:
+  endpoints:
+    web:
+      base-path: /
+      path-mapping:
+        health: health
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: always
+
+# One JSON object per log line (Spring Boot structured logging)
+logging:
+  structured:
+    format:
+      console: logstash
+  level:
+    org.minijira: INFO
