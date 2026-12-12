@@ -1,0 +1,139 @@
+package org.minijira.taskapi;
+
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.minijira.taskapi.task.TaskRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class TaskApiTest {
+
+    private static final String POSTGRES_IMAGE = "postgres:17-alpine";
+
+    @Container
+    @ServiceConnection
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(POSTGRES_IMAGE);
+
+    private static final long MISSING_TASK_ID = 9999;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private TaskRepository repository;
+
+    @BeforeEach
+    void cleanDatabase() {
+        repository.deleteAll();
+    }
+
+    @Test
+    void healthEndpointReportsUpIncludingDatabase() throws Exception {
+        mockMvc.perform(get("/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.components.db.status").value("UP"));
+    }
+
+    @Test
+    void newTaskStartsInTodoWithDefaultPriority() throws Exception {
+        createTask("{\"title\":\"Write README\",\"assignee\":\"defne\"}")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.title").value("Write README"))
+                .andExpect(jsonPath("$.status").value("TODO"))
+                .andExpect(jsonPath("$.priority").value("MEDIUM"))
+                .andExpect(jsonPath("$.assignee").value("defne"));
+    }
+
+    @Test
+    void taskMovesAcrossTheBoardAndCanBeFilteredByStatus() throws Exception {
+        long id = createTaskAndGetId("{\"title\":\"Fix login bug\",\"priority\":\"HIGH\"}");
+        createTaskAndGetId("{\"title\":\"Other task\"}");
+
+        mockMvc.perform(patch("/api/tasks/{id}/status", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"IN_PROGRESS\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"));
+
+        mockMvc.perform(get("/api/tasks").param("status", "IN_PROGRESS"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].id").value(id));
+        mockMvc.perform(get("/api/tasks"))
+                .andExpect(jsonPath("$", hasSize(2)));
+    }
+
+    @Test
+    void listIsSortedByPriorityHighestFirst() throws Exception {
+        createTaskAndGetId("{\"title\":\"low\",\"priority\":\"LOW\"}");
+        createTaskAndGetId("{\"title\":\"high\",\"priority\":\"HIGH\"}");
+
+        mockMvc.perform(get("/api/tasks"))
+                .andExpect(jsonPath("$[0].title").value("high"))
+                .andExpect(jsonPath("$[1].title").value("low"));
+    }
+
+    @Test
+    void deletedTaskDisappearsFromTheBoard() throws Exception {
+        long id = createTaskAndGetId("{\"title\":\"Temporary\"}");
+
+        mockMvc.perform(delete("/api/tasks/{id}", id))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/tasks"))
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void unknownTaskReturns404() throws Exception {
+        mockMvc.perform(delete("/api/tasks/{id}", MISSING_TASK_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Task " + MISSING_TASK_ID + " not found"));
+        mockMvc.perform(patch("/api/tasks/{id}/status", MISSING_TASK_ID)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"DONE\"}"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void invalidInputIsRejected() throws Exception {
+        createTask("{\"title\":\"  \"}")
+                .andExpect(status().isBadRequest());
+        createTask("{\"title\":\"x\",\"priority\":\"URGENT\"}")
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/tasks").param("status", "WAITING"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private ResultActions createTask(String json) throws Exception {
+        return mockMvc.perform(post("/api/tasks")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json));
+    }
+
+    private long createTaskAndGetId(String json) throws Exception {
+        String body = createTask(json).andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) JsonPath.read(body, "$.id")).longValue();
+    }
+}
