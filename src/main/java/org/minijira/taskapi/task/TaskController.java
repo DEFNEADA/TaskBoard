@@ -1,5 +1,6 @@
 package org.minijira.taskapi.task;
 
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,12 +19,6 @@ import java.util.List;
 @RequestMapping("/api/tasks")
 public class TaskController {
 
-    record CreateTaskBody(String title, String description, Priority priority, String assignee) {
-    }
-
-    record StatusBody(TaskStatus status) {
-    }
-
     private final TaskService service;
 
     public TaskController(TaskService service) {
@@ -31,19 +26,19 @@ public class TaskController {
     }
 
     @GetMapping
-    public List<Task> list(@RequestParam(required = false) TaskStatus status) {
+    public List<TaskResponse> list(@RequestParam(required = false) TaskStatus status) {
         return service.findAll(status);
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Task create(@RequestBody CreateTaskBody body) {
-        return service.create(body.title(), body.description(), body.priority(), body.assignee());
+    public TaskResponse create(@Valid @RequestBody CreateTaskRequest request) {
+        return service.create(request);
     }
 
     @PatchMapping("/{id}/status")
-    public Task changeStatus(@PathVariable long id, @RequestBody StatusBody body) {
-        return service.changeStatus(id, body.status());
+    public TaskResponse changeStatus(@PathVariable long id, @Valid @RequestBody UpdateStatusRequest request) {
+        return service.changeStatus(id, request.status());
     }
 
     @DeleteMapping("/{id}")
