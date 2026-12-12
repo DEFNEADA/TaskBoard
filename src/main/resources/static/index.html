@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Board</title>
+<style>
+  :root { --bg:#f4f5f7; --card:#fff; --text:#172b4d; --muted:#5e6c84; --line:#dfe1e6; --accent:#0052cc; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 24px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:18px; }
+  #health { font-size:13px; color:var(--muted); }
+  #health.up::before { content:"● "; color:#36b37e; }
+  #health.down::before { content:"● "; color:#de350b; }
+  main { padding:20px 24px; max-width:1200px; margin:0 auto; }
+  form { display:grid; grid-template-columns: 2fr 2fr 1fr 1fr auto; gap:8px; margin-bottom:8px; }
+  input, select, button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  #error { min-height:20px; color:#de350b; font-size:14px; margin-bottom:8px; }
+  .board { display:grid; grid-template-columns: repeat(3, 1fr); gap:16px; }
+  .column { background:#ebecf0; border-radius:8px; padding:10px; min-height:200px; }
+  .column h2 { margin:4px 4px 10px; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .card { background:var(--card); border-radius:6px; padding:10px; margin-bottom:8px; box-shadow:0 1px 1px rgba(9,30,66,.2); }
+  .card .title { font-weight:600; margin-bottom:4px; word-break:break-word; }
+  .card .desc { font-size:13px; color:var(--muted); margin-bottom:6px; white-space:pre-wrap; word-break:break-word; }
+  .meta { display:flex; gap:6px; align-items:center; font-size:12px; color:var(--muted); flex-wrap:wrap; }
+  .badge { padding:1px 6px; border-radius:3px; font-weight:600; font-size:11px; }
+  .HIGH { background:#ffebe6; color:#bf2600; } .MEDIUM { background:#fffae6; color:#ff8b00; } .LOW { background:#e3fcef; color:#006644; }
+  .actions { display:flex; gap:4px; margin-top:8px; }
+  .actions button { padding:2px 8px; font-size:12px; }
+  .actions .delete { margin-left:auto; color:#de350b; }
+  .actions .delete.confirming { background:#de350b; color:#fff; border-color:#de350b; }
+  .empty { font-size:13px; color:var(--muted); text-align:center; padding:12px; }
+  #author { position:fixed; right:20px; bottom:12px; font-size:12px; color:var(--muted); }
+  @media (max-width: 800px) { form, .board { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Task Board</h1>
+  <span id="health">checking…</span>
+</header>
+<main>
+  <form id="create-form">
+    <input name="title" placeholder="Task title *" maxlength="200" required>
+    <input name="description" placeholder="Description" maxlength="2000">
+    <select name="priority">
+      <option value="LOW">Low</option>
+      <option value="MEDIUM" selected>Medium</option>
+      <option value="HIGH">High</option>
+    </select>
+    <input name="assignee" placeholder="Assignee" maxlength="100">
+    <button class="primary" type="submit">Add task</button>
+  </form>
+  <div id="error" role="alert"></div>
+  <div class="board" id="board"></div>
+</main>
+<footer id="author">Defne Ada · 20222022403</footer>
+<script>
+const COLUMNS = [
+  { status: "TODO", label: "To do" },
+  { status: "IN_PROGRESS", label: "In progress" },
+  { status: "DONE", label: "Done" },
+];
+const board = document.getElementById("board");
+const errorBox = document.getElementById("error");
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail || `Request failed (${response.status})`);
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text; // textContent: user input is never parsed as HTML
+  return node;
+}
+
+function button(label, onClick, className) {
+  const b = el("button", className, label);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+function renderCard(task, columnIndex) {
+  const card = el("div", "card");
+  card.append(el("div", "title", task.title));
+  if (task.description) card.append(el("div", "desc", task.description));
+
+  const meta = el("div", "meta");
+  meta.append(el("span", `badge ${task.priority}`, task.priority));
+  meta.append(el("span", null, task.assignee ? `@${task.assignee}` : "Unassigned"));
+  meta.append(el("span", null, `#${task.id}`));
+  card.append(meta);
+
+  const actions = el("div", "actions");
+  if (columnIndex > 0) {
+    actions.append(button("◀", () => move(task.id, COLUMNS[columnIndex - 1].status)));
+  }
+  if (columnIndex < COLUMNS.length - 1) {
+    actions.append(button("▶", () => move(task.id, COLUMNS[columnIndex + 1].status)));
+  }
+  actions.append(button("Delete", event => remove(task, event.currentTarget), "delete"));
+  card.append(actions);
+  return card;
+}
+
+function render(tasks) {
+  board.replaceChildren(...COLUMNS.map((column, index) => {
+    const columnTasks = tasks.filter(t => t.status === column.status);
+    const node = el("section", "column");
+    node.append(el("h2", null, `${column.label} (${columnTasks.length})`));
+    if (columnTasks.length === 0) node.append(el("div", "empty", "No tasks"));
+    columnTasks.forEach(task => node.append(renderCard(task, index)));
+    return node;
+  }));
+}
+
+async function run(action) {
+  errorBox.textContent = "";
+  try {
+    await action();
+    render(await api("/api/tasks"));
+  } catch (e) {
+    errorBox.textContent = e.message;
+  }
+}
+
+const move = (id, status) =>
+  run(() => api(`/api/tasks/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }));
+
+const DELETE_CONFIRM_MS = 3000;
+
+const remove = (task, deleteButton) => {
+  if (deleteButton.classList.contains("confirming")) {
+    run(() => api(`/api/tasks/${task.id}`, { method: "DELETE" }));
+    return;
+  }
+  deleteButton.classList.add("confirming");
+  deleteButton.textContent = "Sure?";
+  setTimeout(() => {
+    deleteButton.classList.remove("confirming");
+    deleteButton.textContent = "Delete";
+  }, DELETE_CONFIRM_MS);
+};
+
+document.getElementById("create-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const form = event.target;
+  const data = Object.fromEntries(new FormData(form));
+  run(async () => {
+    await api("/api/tasks", { method: "POST", body: JSON.stringify(data) });
+    form.reset();
+  });
+});
+
+async function checkHealth() {
+  const health = document.getElementById("health");
+  try {
+    const result = await api("/health");
+    health.textContent = `Service ${result.status}`;
+    health.className = result.status === "UP" ? "up" : "down";
+  } catch {
+    health.textContent = "Service unreachable";
+    health.className = "down";
+  }
+}
+
+run(async () => {});
+checkHealth();
+</script>
+</body>
+</html>
