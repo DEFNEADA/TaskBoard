@@ -21,8 +21,11 @@ jobs:
           java-version: '17'
           cache: maven
 
+      - name: Build
+        run: ./mvnw -B package -DskipTests
+
       # Testcontainers starts PostgreSQL using the Docker that GitHub runners already have
-      - name: Run tests
+      - name: Test
         run: ./mvnw -B verify
 
       - name: Upload test reports
@@ -63,7 +66,7 @@ jobs:
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
 
-    
+
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:
