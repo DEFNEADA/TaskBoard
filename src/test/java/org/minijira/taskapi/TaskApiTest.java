@@ -3,10 +3,13 @@ package org.minijira.taskapi;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.minijira.taskapi.task.TaskRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -15,6 +18,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -26,6 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class TaskApiTest {
 
     private static final String POSTGRES_IMAGE = "postgres:17-alpine";
@@ -123,6 +129,15 @@ class TaskApiTest {
                 .andExpect(status().isBadRequest());
         mockMvc.perform(get("/api/tasks").param("status", "WAITING"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void unexpectedErrorIsLoggedAsError(CapturedOutput output) {
+        // PostgreSQL cannot store the NUL character, so saving this task fails
+        assertThatThrownBy(() -> createTask("{\"title\":\"a\\u0000b\"}"));
+
+        assertThat(output.getOut().lines().filter(line -> line.contains("POST /api/tasks -> 500")))
+                .singleElement().asString().contains("\"level\":\"ERROR\"");
     }
 
     private ResultActions createTask(String json) throws Exception {

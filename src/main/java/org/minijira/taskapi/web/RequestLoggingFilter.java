@@ -24,11 +24,14 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         long start = System.currentTimeMillis();
+        boolean completed = false;
         try {
             filterChain.doFilter(request, response);
+            completed = true;
         } finally {
             long durationMs = System.currentTimeMillis() - start;
-            int status = response.getStatus();
+            // On an unhandled exception the server sets the 500 status only after this filter
+            int status = completed ? response.getStatus() : HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
             log.atLevel(levelFor(status))
                     .addKeyValue("httpMethod", request.getMethod())
                     .addKeyValue("path", request.getRequestURI())
