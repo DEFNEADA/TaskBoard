@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.minijira.taskapi.task.TaskRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -20,16 +21,19 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@AutoConfigureObservability(tracing = false)
 @Testcontainers
 @ExtendWith(OutputCaptureExtension.class)
 class TaskApiTest {
@@ -59,6 +63,39 @@ class TaskApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"))
                 .andExpect(jsonPath("$.components.db.status").value("UP"));
+    }
+
+    @Test
+    void metricsEndpointExposesRequestMetrics() throws Exception {
+        mockMvc.perform(get("/api/tasks"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/metrics"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("http_server_requests_seconds_count")))
+                .andExpect(content().string(containsString("uri=\"/api/tasks\"")));
+    }
+
+    @Test
+    void taskOperationsAreCountedByMethodAndResult() throws Exception {
+        createTaskAndGetId("{\"title\":\"Counted\"}");
+        mockMvc.perform(delete("/api/tasks/{id}", MISSING_TASK_ID))
+                .andExpect(status().isNotFound());
+
+        String metrics = mockMvc.perform(get("/metrics"))
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(metrics.lines().filter(line -> line.startsWith("tasks_operations_total")))
+                .anyMatch(line -> line.contains("method=\"create\"") && line.contains("result=\"success\""))
+                .anyMatch(line -> line.contains("method=\"delete\"") && line.contains("result=\"failure\""));
+    }
+
+    @Test
+    void taskOperationDurationIsMeasuredByMethod() throws Exception {
+        createTaskAndGetId("{\"title\":\"Timed\"}");
+
+        mockMvc.perform(get("/metrics"))
+                .andExpect(content().string(containsString("tasks_operation_duration_seconds_count{method=\"create\"}")));
     }
 
     @Test

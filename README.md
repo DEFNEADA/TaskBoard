@@ -13,25 +13,42 @@ It runs as a single application and stores tasks in **PostgreSQL**, which is req
 - Health check endpoint: `GET /health` (includes database status)
 - Tasks are stored in PostgreSQL and survive restarts
 - Structured **JSON logs** (one JSON object per line) with `INFO`, `WARN` and `ERROR` levels
+- **Prometheus** metrics (`GET /metrics`) and a ready-made **Grafana** dashboard
 - Automated tests against a real PostgreSQL started by Testcontainers (only Docker is needed)
 
 ## Requirements
 
 - Java 17 or newer
-- PostgreSQL (the included `compose.yaml` starts one with Docker)
-- Docker, to run the tests
+- Docker, to run everything with Docker Compose and to run the tests
 - No Maven install needed — the Maven wrapper (`mvnw`) is included
 
 ## Run
 
-Start PostgreSQL (once). Copy `.env.example` to `.env` and choose a password first:
+Copy `.env.example` to `.env` and choose your passwords first:
 
 ```bash
 cp .env.example .env
-docker compose up -d
 ```
 
-The app reads the same `.env` file (environment variables override it). Start it:
+### Everything with Docker
+
+```bash
+docker compose up -d --build
+```
+
+| Service | Address |
+|---------|---------|
+| Task Board | http://localhost:8080 |
+| Prometheus | http://localhost:9090 |
+| Grafana | http://localhost:3000 (user `admin`, password `GRAFANA_PASSWORD` from `.env`) |
+
+### App without Docker
+
+Start only PostgreSQL with Docker. The app reads the same `.env` file (environment variables override it):
+
+```bash
+docker compose up -d postgres
+```
 
 ```bash
 ./mvnw spring-boot:run          # Linux / macOS / Git Bash
@@ -61,6 +78,7 @@ java -jar target/task-api-1.0.0.jar
 | Method | Path | Description | Success |
 |--------|------|-------------|---------|
 | `GET` | `/health` | Application and database health | `200` |
+| `GET` | `/metrics` | Metrics in Prometheus format | `200` |
 | `GET` | `/api/tasks` | List tasks, highest priority first. Optional filter: `?status=TODO\|IN_PROGRESS\|DONE` | `200` |
 | `POST` | `/api/tasks` | Create a task (starts in `TODO`) | `201` |
 | `PATCH` | `/api/tasks/{id}/status` | Move a task to another column | `200` |
@@ -121,6 +139,19 @@ Business events carry their own fields (`taskId`, `fromStatus`, `toStatus`, …)
 {"@timestamp":"2026-12-12T10:15:31.456+03:00","message":"DELETE /api/tasks/42 -> 404 in 3 ms","logger_name":"org.minijira.taskapi.web.RequestLoggingFilter","level":"WARN","httpMethod":"DELETE","path":"/api/tasks/42","status":404,"durationMs":3}
 ```
 
+## Monitoring
+
+Prometheus reads the metrics of the app from `/metrics` every 5 seconds. Grafana shows them on the
+**Task Board** dashboard (Dashboards → Task Board), which is loaded automatically from `monitoring/grafana`:
+
+- requests per second by status code
+- average response time of the requests
+- task operations (list, create, change status, delete) with their result, counted by `TaskMetricsAspect`
+- average duration of each task operation, measured by `TaskDurationAspect`
+
+Health checks and Prometheus' own requests are left out of the request panels.
+Prometheus and Grafana can only be opened from the computer they run on.
+
 ## Tests
 
 ```bash
@@ -128,7 +159,7 @@ Business events carry their own fields (`taskId`, `fromStatus`, `toStatus`, …)
 ```
 
 The tests start a throwaway PostgreSQL container (Testcontainers, Docker must be running), start the whole application against it and call the API with MockMvc:
-health check, creating tasks, moving them across the board, filtering, sorting, deleting, and 400/404 cases.
+health check, metrics, creating tasks, moving them across the board, filtering, sorting, deleting, and 400/404 cases.
 
 ## Project structure
 
@@ -136,11 +167,13 @@ health check, creating tasks, moving them across the board, filtering, sorting, 
 src/main/java/org/minijira/taskapi/
 ├── TaskApiApplication.java          # entry point
 ├── task/                            # Task entity, repository, service, controller, request/response types
+├── metrics/                         # aspects that count and time the task operations
 └── web/                             # request logging filter, exception handler
 src/main/resources/
-├── application.yml                  # port, PostgreSQL connection, /health mapping, JSON logging
+├── application.yml                  # port, PostgreSQL connection, /health mapping, metrics, JSON logging
 └── static/index.html                # the task board web page
 src/test/java/.../TaskApiTest.java   # automated tests
-compose.yaml                         # local PostgreSQL
-.env.example                         # template for database credentials
+monitoring/                          # Prometheus and Grafana configuration, dashboard
+docker-compose.yml                   # app, PostgreSQL, Prometheus and Grafana
+.env.example                         # template for passwords
 ```

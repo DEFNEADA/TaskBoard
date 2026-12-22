@@ -22,8 +22,9 @@ management:
       base-path: /
       path-mapping:
         health: health
+        prometheus: metrics
       exposure:
-        include: health
+        include: health, prometheus
   endpoint:
     health:
       show-details: always
