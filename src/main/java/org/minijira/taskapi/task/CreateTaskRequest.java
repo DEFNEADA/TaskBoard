@@ -2,7 +2,7 @@ package org.minijira.taskapi.task;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-2
+
 public record CreateTaskRequest(
         @NotBlank(message = "title must not be blank")
         @Size(max = 200, message = "title must be at most 200 characters")
