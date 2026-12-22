@@ -14,5 +14,18 @@ services:
       interval: 5s
       retries: 10
 
+  app:
+    build: .
+    image: task-api:latest
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/taskboard
+      DB_USERNAME: ${DB_USERNAME:?set DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   taskboard-data:
