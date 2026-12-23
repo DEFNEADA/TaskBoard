@@ -161,6 +161,17 @@ Prometheus and Grafana can only be opened from the computer they run on.
 The tests start a throwaway PostgreSQL container (Testcontainers, Docker must be running), start the whole application against it and call the API with MockMvc:
 health check, metrics, creating tasks, moving them across the board, filtering, sorting, deleting, and 400/404 cases.
 
+## CI/CD
+
+Every push to `main` runs the GitHub Actions pipeline in `.github/workflows/ci.yml`:
+
+1. **Build** – compiles the code and creates the jar
+2. **Test** – runs the automated tests
+3. **Package** – builds the Docker image and publishes it to `ghcr.io/defneada/taskboard`, only if the tests pass
+
+Each image is tagged with its commit id, and `latest` is the newest one.
+Pull requests run the same steps, but the image is not published.
+
 ## Project structure
 
 ```
