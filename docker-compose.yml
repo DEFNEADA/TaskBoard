@@ -48,6 +48,18 @@ services:
     depends_on:
       - prometheus
 
+  # Sample requests for the dashboard, runs only on demand: docker compose run --rm traffic
+  traffic:
+    image: curlimages/curl:8.11.1
+    profiles: ["traffic"]
+    environment:
+      BASE_URL: http://app:8080
+    entrypoint: ["sh", "/generate-traffic.sh"]
+    volumes:
+      - ./monitoring/generate-traffic.sh:/generate-traffic.sh:ro
+    depends_on:
+      - app
+
 volumes:
   prometheus-data:
   grafana-data:

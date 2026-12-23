@@ -152,6 +152,19 @@ Prometheus reads the metrics of the app from `/metrics` every 5 seconds. Grafana
 Health checks and Prometheus' own requests are left out of the request panels.
 Prometheus and Grafana can only be opened from the computer they run on.
 
+### Generate sample traffic
+
+The panels stay empty until the app receives requests. With everything running, this command sends
+sample requests for 2 minutes (works on Windows, Linux and macOS, only Docker is needed):
+
+```bash
+docker compose run --rm traffic
+```
+
+Then open the dashboard in Grafana. For a different duration, add the seconds: `docker compose run --rm traffic 300`.
+The script (`monitoring/generate-traffic.sh`) also sends a few invalid requests so `400` and `404` appear in the panels,
+and it deletes the tasks it creates.
+
 ## Tests
 
 ```bash
@@ -184,7 +197,7 @@ src/main/resources/
 ├── application.yml                  # port, PostgreSQL connection, /health mapping, metrics, JSON logging
 └── static/index.html                # the task board web page
 src/test/java/.../TaskApiTest.java   # automated tests
-monitoring/                          # Prometheus and Grafana configuration, dashboard
+monitoring/                          # Prometheus and Grafana configuration, dashboard, sample traffic script
 docker-compose.yml                   # app, PostgreSQL, Prometheus and Grafana
 .env.example                         # template for passwords
 ```
